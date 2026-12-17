@@ -9,7 +9,7 @@
 <body>
 <header>
   <div class="wrap">
-    <a class="site-title" href="index.html">ENGR 1050 Final Project · NBA Shot Prediction</a>
+    <a class="site-title" href="index.html">ENGR 1050 Final Project · NBA Shot Prediction · Team PM, CM, FP</a>
     <nav>
       <a href="index.html">Overview</a>
       <a class="active" href="components.html">Components</a>
@@ -20,126 +20,51 @@
 
 <main class="wrap">
   <h1>Components</h1>
-  <p class="lead">Our project is software, so its components are the dataset and the pieces of Python that turn it into a trained, tested model. Each section says what the piece does and shows it working.</p>
+  <p class="lead">Our project is software, so its components are the dataset and the pieces of Python that turn it into a trained, tested model.</p>
 
-  <h2>1. The dataset and cleaning</h2>
-  <p>The raw file has 128,069 shots from 904 games (October 2014 to early March 2015), recorded by the NBA's SportVU camera tracking. Each row is one shot: how far away it was taken, how close the nearest defender was, the shot clock, touch time, dribbles, and whether it went in (<code>FGM</code>, 1 = made).</p>
-  <p>We removed rows that cannot be true and columns that leak the answer. A leaking column such as <code>PTS</code> (0 on every miss, 2 or 3 on every make) would let a model "predict" perfectly without learning anything.</p>
-  <div class="table-scroll">
-  <table>
-    <tr><th>Rule</th><th class="num">Shots</th><th>Why</th></tr>
-    <tr><td>Shot clock blank, game clock ≤ 24 s: filled with the game clock</td><td class="num">3,554</td><td>The shot clock is switched off near the end of a period.</td></tr>
-    <tr><td>Shot clock blank with more than 24 s left: dropped</td><td class="num">2,013</td><td>Tracking failure; the true value is unknown.</td></tr>
-    <tr><td>Touch time below 0 or above 24 s: dropped</td><td class="num">309</td><td>Impossible possession times.</td></tr>
-    <tr><td>Touch time 0 but dribbles above 0: dropped</td><td class="num">10</td><td>You cannot dribble in zero time.</td></tr>
-    <tr><td>3-pointer from under 20 ft, or 2-pointer from over 26 ft: dropped</td><td class="num">170</td><td>The 3-point line is 22–23.75 ft away; 2 ft allowed for measurement error.</td></tr>
-    <tr><td>Columns <code>SHOT_RESULT</code>, <code>PTS</code>, <code>W</code>, <code>FINAL_MARGIN</code>: removed</td><td class="num">–</td><td>Leakage: they contain the answer or are only known after the game.</td></tr>
-  </table>
-  </div>
-  <p><strong>Result:</strong> 125,567 shots (1.95% removed), 16 columns, no missing values. 45.3% of shots go in, so a model that always says "miss" is right 54.8% of the time. That is the baseline every model has to beat.</p>
+  <h2>1. Dataset and cleaning</h2>
+  <p>128,069 shots from 904 NBA games (2014–15 season), recorded by camera tracking. We dropped impossible rows (such as negative touch time or 3-pointers from under 20 ft) and columns that leak the answer (such as <code>PTS</code>, which is 0 on every miss). This left 125,567 shots. 45.3% go in, so always guessing "miss" is right 54.8% of the time: the baseline to beat. Every rule is in the <a href="https://github.com/prakharmishra08/engr1050-final-project/blob/main/code/cleaning_report.md">cleaning report</a>.</p>
   <figure>
-    <img src="media/histograms.png" alt="Two histograms. Shot distance has two peaks, one near the rim around 2 to 5 feet and one at the 3-point line around 24 feet. Closest defender distance is concentrated between 1 and 6 feet with a long tail out past 20 feet.">
-    <figcaption>Training-set distributions. Shots cluster at the rim and at the 3-point line; most shots have a defender within 6 ft, with a long tail of wide-open shots.</figcaption>
+    <img src="media/make_rate_by_feature.png" alt="Two line charts of make rate. Left: make rate falls from about 0.65 at the rim to about 0.4 at 8 feet, stays flat to about 22 feet, then drops below 0.1 past 35 feet. Right: make rate against closest defender distance dips around 5 feet and rises to about 0.51 for wide-open shots.">
+    <figcaption>The cleaned data already shows the patterns we want to model: make rate against shot distance (left) and against closest-defender distance (right).</figcaption>
   </figure>
 
-  <h2>2. Splitting by game, not by shot</h2>
-  <p>If shots from one game were in both the training and test sets, the model could pick up game-specific patterns and look better than it really is. We shuffle the 904 game IDs and cut them 70/15/15, so every shot from a game lands in the same set. The validation set is used for every decision; the test set is used once, at the end.</p>
-<pre><code>rng = np.random.default_rng(SEED)
-games = df["GAME_ID"].unique()
-rng.shuffle(games)
-n_games = len(games)
-train_games = games[:int(0.70*n_games)]
-val_games   = games[int(0.70*n_games): int(0.85*n_games)]
-test_games  = games[int(0.85*n_games):]
-...
-assert not (set(train_games) &amp; set(val_games)) and not (set(train_games) &amp; set(test_games)) ...
-print("shots train/val/test:", len(train), len(val), len(test))</code></pre>
+  <h2>2. Split and normalisation</h2>
+  <p>We split by <em>game</em>, 70/15/15, so no game appears in two sets and the test score is honest. Each feature is then capped at a sensible range and turned into a z-score using training-set statistics only.</p>
+<pre><code>return torch.tensor((raw - mu) / sd)   # mu, sd from the training set</code></pre>
 <pre><code>shots train/val/test: 87930 18524 19113</code></pre>
-  <p>The assert passes: no game appears in two sets.</p>
 
-  <h2>3. Clipping and normalisation</h2>
-  <p>Shot distance runs to 47 ft and defender distance to 53 ft, so we first cap each feature at a sensible range. We then convert each feature to a z-score using the mean and standard deviation of the <em>training set only</em>, so no information from the test games leaks into training. Training shot distance has mean 13.56 ft and standard deviation 8.87 ft; defender distance has mean 4.12 ft and standard deviation 2.71 ft.</p>
-<pre><code>def to_tensor(frame, cols):
-    raw = np.column_stack([frame[c].clip(*clips[c]) for c in cols]).astype(np.float32)
-    mu = np.array([stats[c][0] for c in cols], dtype=np.float32)   # training-set means
-    sd = np.array([stats[c][1] for c in cols], dtype=np.float32)   # training-set standard deviations
-    return torch.tensor((raw - mu) / sd)</code></pre>
-  <p class="note">This function had a bug in our first version. See <a href="demo.html#fixes">what we fixed</a> on the final demo page.</p>
+  <h2>3. The model (adapted from Lecture 25)</h2>
+  <p>The Lecture 25 binary classifier: one tanh hidden layer, then a sigmoid that outputs a probability. We changed it to score a whole batch of shots at once and to start from small, scaled weights.</p>
+<pre><code>def forward(self, x):                      # x: (batch, 2)
+    h1 = torch.tanh(x @ self.W1.T + self.b1)
+    return torch.sigmoid(h1 @ self.W2.T + self.b2)   # probability: (batch, 1)</code></pre>
 
-  <h2>4. Exploring the data</h2>
-  <p>Before training, we checked what the data says on its own. Each point below is the fraction of shots made in one bin of the training set.</p>
-  <figure>
-    <img src="media/make_rate_by_feature.png" alt="Two line charts of make rate. Left: make rate falls from about 0.65 at the rim to about 0.4 at 8 feet, stays flat to about 22 feet, then drops below 0.1 past 35 feet. Right: make rate against closest defender distance is not monotonic, peaking near 2 to 3 feet, dipping to about 0.42 at 5 to 6 feet, then rising to about 0.51 for wide-open shots.">
-    <figcaption>Make rate against shot distance (left) and closest-defender distance (right).</figcaption>
-  </figure>
-  <p>The defender plot on its own is misleading: tightly guarded shots are often layups, which go in a lot. Looking at both features together shows the real effect. At every shot distance, more space means a higher make rate:</p>
-  <div class="table-scroll">
-  <table>
-    <tr><th>Shot distance</th><th class="num">Defender 0–2 ft</th><th class="num">2–4 ft</th><th class="num">4–6 ft</th><th class="num">6–10 ft</th><th class="num">10+ ft</th></tr>
-    <tr><td>0–3 ft</td><td class="num">0.540</td><td class="num">0.685</td><td class="num">0.832</td><td class="num">0.912</td><td class="num">0.990</td></tr>
-    <tr><td>3–8 ft</td><td class="num">0.441</td><td class="num">0.536</td><td class="num">0.695</td><td class="num">0.834</td><td class="num">0.979</td></tr>
-    <tr><td>8–16 ft</td><td class="num">0.355</td><td class="num">0.386</td><td class="num">0.440</td><td class="num">0.492</td><td class="num">0.683</td></tr>
-    <tr><td>16–22 ft</td><td class="num">0.331</td><td class="num">0.371</td><td class="num">0.409</td><td class="num">0.451</td><td class="num">0.474</td></tr>
-    <tr><td>22–25 ft</td><td class="num">0.283</td><td class="num">0.330</td><td class="num">0.361</td><td class="num">0.392</td><td class="num">0.428</td></tr>
-    <tr><td>25+ ft</td><td class="num">0.149</td><td class="num">0.270</td><td class="num">0.310</td><td class="num">0.342</td><td class="num">0.311</td></tr>
-  </table>
-  </div>
-  <p>This is why we chose a neural network: the effect of the defender depends on the shot distance (huge at the rim, small for threes), and a hidden layer can learn that interaction.</p>
-
-  <h2>5. The model (adapted from Lecture 25)</h2>
-  <p>We reused the Lecture 25 binary classifier: one hidden layer with tanh, then a sigmoid that outputs a probability between 0 and 1. We changed it to take a whole batch of shots at once (a matrix multiply instead of a Python loop), and to start with small, scaled weights so tanh and sigmoid are not saturated at the start of training. Removing the hidden layer gives logistic regression, which we use as a comparison.</p>
-<pre><code>class BinaryClassificationModel:
-    # Lecture 25 model: one tanh hidden layer, sigmoid output.
-    def __init__(self, input_dim, hidden_dim, output_dim):
-        self.W1 = (torch.randn(hidden_dim, input_dim) / math.sqrt(input_dim)).requires_grad_()
-        self.b1 = torch.zeros(hidden_dim, requires_grad=True)
-        self.W2 = (torch.randn(output_dim, hidden_dim) / math.sqrt(hidden_dim)).requires_grad_()
-        self.b2 = torch.zeros(output_dim, requires_grad=True)
-
-    def forward(self, x):                      # x has shape (batch, input_dim)
-        h1 = torch.tanh(x @ self.W1.T + self.b1)
-        return torch.sigmoid(h1 @ self.W2.T + self.b2)   # probability, shape (batch, 1)</code></pre>
-
-  <h2>6. The training loop</h2>
-  <p>Like the lectures, we wrote gradient descent by hand instead of using a PyTorch optimiser. Each step takes a random batch of 64 shots, computes the binary cross-entropy loss, backpropagates, and moves every parameter against its gradient. Every 250 steps it checks the validation loss and keeps a copy of the best weights, which are restored at the end.</p>
-<pre><code>for step in range(1, steps + 1):                       # steps = 10,000
-    idx = torch.randint(0, X_tr.shape[0], (batch_size,), generator=g)
-    loss = bce(model.forward(X_tr[idx]), y_tr[idx])
-    for p in model.parameters():                        # zero gradients
-        if p.grad is not None:
-            p.grad.zero_()
-    loss.backward()
-    with torch.no_grad():                               # gradient descent update
-        for p in model.parameters():
-            p -= lr * p.grad
-    if step % eval_every == 0:                          # track validation loss, keep the best weights
-        ...</code></pre>
-  <figure>
+  <h2>4. Training loop</h2>
+  <p>Hand-written gradient descent, as in the lectures: 10,000 steps on random batches of 64 shots with binary cross-entropy loss. Every 250 steps it checks the validation loss and keeps the best weights.</p>
+  <figure class="narrow">
     <img src="media/learning_curve.png" alt="Learning curve over 10,000 training steps. Training loss (noisy) and validation loss both fall from about 0.660 to about 0.655 and stay close together.">
-    <figcaption>Training and validation log loss for the 30-hidden-unit model (seed 0). Both fall and stay close together, so the model is not overfitting. The training line is noisy because each point averages small random batches.</figcaption>
+    <figcaption>Training and validation loss fall together and stay close, so the model learns without overfitting (30-unit model shown).</figcaption>
   </figure>
 
-  <h2>7. Evaluation code and model selection</h2>
-  <p>We wrote the metrics ourselves in NumPy: log loss (how good the probabilities are; lower is better), accuracy, the ROC curve and its area (AUC, with the trapezoid rule by hand), and a calibration check (do shots given 40% actually go in 40% of the time?).</p>
-  <p>We then trained six models, three random seeds each, and compared them on the validation set only:</p>
+  <h2>5. Evaluation and model choice</h2>
+  <p>We wrote the metrics ourselves (log loss, accuracy, ROC/AUC and calibration) and compared models on the validation set, 3 seeds each:</p>
   <div class="table-scroll">
   <table>
-    <tr><th>Model</th><th class="num">Val log loss</th><th class="num">Val AUC</th><th class="num">Val accuracy</th></tr>
-    <tr><td>Always predict a miss</td><td class="num">0.6886</td><td class="num">0.500</td><td class="num">0.548</td></tr>
-    <tr><td>Logistic regression, shot distance only</td><td class="num">0.6660</td><td class="num">0.626</td><td class="num">0.601</td></tr>
-    <tr><td>Logistic regression, distance + defender</td><td class="num">0.6595</td><td class="num">0.637</td><td class="num">0.606</td></tr>
-    <tr><td>Neural net (10 hidden), shot distance only</td><td class="num">0.6631</td><td class="num">0.625</td><td class="num">0.612</td></tr>
-    <tr><td>Neural net (3 hidden), distance + defender</td><td class="num">0.6557</td><td class="num">0.635</td><td class="num">0.614</td></tr>
-    <tr class="highlight"><td>Neural net (10 hidden), distance + defender</td><td class="num">0.6547</td><td class="num">0.639</td><td class="num">0.616</td></tr>
-    <tr><td>Neural net (30 hidden), distance + defender</td><td class="num">0.6542</td><td class="num">0.639</td><td class="num">0.616</td></tr>
+    <tr><th>Model</th><th class="num">Val log loss</th><th class="num">Val AUC</th></tr>
+    <tr><td>Always predict a miss</td><td class="num">0.6886</td><td class="num">0.500</td></tr>
+    <tr><td>Logistic regression, distance + defender</td><td class="num">0.6595</td><td class="num">0.637</td></tr>
+    <tr><td>Neural net (3 hidden units)</td><td class="num">0.6557</td><td class="num">0.635</td></tr>
+    <tr class="highlight"><td>Neural net (10 hidden units)</td><td class="num">0.6547</td><td class="num">0.639</td></tr>
+    <tr><td>Neural net (30 hidden units)</td><td class="num">0.6542</td><td class="num">0.639</td></tr>
   </table>
   </div>
-  <p>Values are means over 3 seeds; the seed-to-seed spread is at most 0.0005 in log loss. The 30-unit network was best by only 0.0005, which is within that spread, so we picked the simpler 10-unit network as our final model.</p>
+  <p>The 30-unit network was ahead by only 0.0005, within the seed-to-seed spread, so we chose the simpler 10-unit network. Its test results are on the <a href="demo.html">final demo</a> page.</p>
 </main>
 
 <footer>
   <div class="wrap">
-    ENGR 1050, Fall 2026, University of Pennsylvania. Data: <a href="https://www.kaggle.com/datasets/dansbecker/nba-shot-logs">NBA shot logs, 2014–15 season</a> (Kaggle), originally from the NBA's SportVU tracking.
+    Team PM, CM, FP · ENGR 1050, Fall 2026, University of Pennsylvania. Data: <a href="https://www.kaggle.com/datasets/dansbecker/nba-shot-logs">NBA shot logs, 2014–15 season</a> (Kaggle), originally from the NBA's SportVU tracking.
   </div>
 </footer>
 </body>
