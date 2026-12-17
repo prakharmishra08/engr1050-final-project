@@ -3,20 +3,107 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Team Hover: Final demo</title>
+  <title>NBA Shot Prediction: Final demo</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<header>
+  <div class="wrap">
+    <a class="site-title" href="index.html">ENGR 1050 Final Project · NBA Shot Prediction</a>
+    <nav>
+      <a href="index.html">Overview</a>
+      <a href="components.html">Components</a>
+      <a class="active" href="demo.html">Final demo</a>
+    </nav>
+  </div>
+</header>
 
-<p><a href="index.html">Overview</a> | <a href="components.html">Components</a> | <a href="demo.html">Final demo</a></p>
+<main class="wrap">
+  <h1>Final demo</h1>
+  <p class="lead">The finished program trains the chosen neural network (10 hidden units, shot distance and defender distance as inputs), scores it once on 19,113 shots from 136 games it never saw, answers our research question, and predicts the make probability of any shot you describe.</p>
 
-<h1>Final demo</h1>
+  <h2>Results on the test set</h2>
+  <div class="table-scroll">
+  <table>
+    <tr><th>Model</th><th class="num">Accuracy</th><th class="num">Log loss</th><th class="num">AUC</th></tr>
+    <tr><td>Always predict a miss</td><td class="num">0.548</td><td class="num">0.689</td><td class="num">0.500</td></tr>
+    <tr><td>Logistic regression (distance + defender)</td><td class="num">–</td><td class="num">0.665</td><td class="num">–</td></tr>
+    <tr class="highlight"><td>Our neural network</td><td class="num">0.610</td><td class="num">0.658</td><td class="num">0.627</td></tr>
+  </table>
+  </div>
+  <p>The network beats both baselines. A score near 61% is what we expected: whether a shot goes in is very noisy, and our model does not know who is shooting. A much higher score would have suggested leakage.</p>
+  <figure>
+    <img src="media/roc_and_calibration.png" alt="Left: ROC curve bowing above the diagonal line of random guessing. Right: calibration plot where ten points of mean predicted probability against actual make rate lie close to the diagonal between about 0.3 and 0.75.">
+    <figcaption>Left: the ROC curve sits above the dashed line of random guessing (AUC 0.627). Right: calibration. Each point is about 1,900 test shots; points near the diagonal mean that when the model says 40%, about 40% of those shots go in.</figcaption>
+  </figure>
 
-<p>When the program starts, the Pico reads the arm's angle about 20 times a second and sets the fan's power in proportion to how far the arm is from 45 degrees. Success looks like the arm rising on its own and staying near 45 degrees with nobody touching it.</p>
+  <h2>Our question: does defender distance help?</h2>
+  <p>We trained the same network a second time with defender distance removed and compared the two on the same test shots. Lower log loss is better.</p>
+  <div class="table-scroll">
+  <table>
+    <tr><th>Test shots</th><th class="num">Without defender</th><th class="num">With defender</th><th class="num">Improvement</th></tr>
+    <tr><td>All shots</td><td class="num">0.6685</td><td class="num">0.6576</td><td class="num">+0.0109</td></tr>
+    <tr><td>3-pointers</td><td class="num">0.6572</td><td class="num">0.6533</td><td class="num">+0.0039</td></tr>
+    <tr><td>Shots within 5 ft</td><td class="num">0.6655</td><td class="num">0.6356</td><td class="num">+0.0299</td></tr>
+  </table>
+  </div>
+  <p><strong>Answer:</strong> yes. Defender distance improves the model on every group of shots, and raises test AUC from 0.609 to 0.627. The effect is about 8 times bigger near the basket than for 3-pointers: a defender at the rim can block or alter a layup, while a three is already hard when open.</p>
+  <figure class="narrow">
+    <img src="media/heatmap.png" alt="Heatmap of predicted make probability with shot distance from 0 to 30 feet on the x axis and closest defender distance from 0 to 15 feet on the y axis. Probability is highest, above 0.85, for short shots with a defender more than 6 feet away, and lowest, below 0.3, for long shots with a defender within 3 feet.">
+    <figcaption>What the final model predicts for every combination of shot distance and defender distance. Close and open shots are near-certain; tightly guarded shots fall off much faster with distance.</figcaption>
+  </figure>
 
-<!-- To add a video, upload the .mp4 to the media folder and put its name in src.
-     Or upload it to YouTube as Unlisted, click Share, then Embed, and paste that code here instead. -->
-<video src="media/final-demo.mp4" controls width="560"></video>
+  <h2>Predicting single shots</h2>
+  <p>The last cell of the notebook wraps the model in a function you can call for any shot:</p>
+<pre><code>def predict_shot(model, shot_dist, defender_dist):
+    row = pd.DataFrame([{"SHOT_DIST": shot_dist, "CLOSE_DEF_DIST": defender_dist}])
+    return float(predict(model, to_tensor(row, features))[0])
 
+print("open layup      :", round(predict_shot(final_model, 2, 8), 3))
+print("contested three :", round(predict_shot(final_model, 25, 2), 3))</code></pre>
+<pre><code>open layup      : 0.851
+contested three : 0.297</code></pre>
+  <p>An open layup (2 ft, defender 8 ft away) goes in 85% of the time according to the model; a contested three (25 ft, defender 2 ft away) only 30%.</p>
+
+  <h2>Where the model is weakest</h2>
+  <p>We compared the average prediction with the real make rate for groups of test shots. By shot distance the two agree within about 0.02 in every range. The biggest gap is for wide-open shots (defender more than 10 ft away): 50.5% go in, but the model predicts 44.0% on average. These shots are rare (642 of 19,113), so the model has little data to learn them from.</p>
+
+  <h2>Limitations</h2>
+  <ul>
+    <li>Only two inputs. The model does not know who is shooting, so it treats a great shooter and a poor one the same.</li>
+    <li>One partial season (October 2014 to early March 2015), and no information about defender quality.</li>
+    <li>The heatmap and the open-vs-guarded lines include some unrealistic combinations, such as a 30 ft shot with a defender 15 ft away.</li>
+    <li>We did not compute a confidence interval for the improvement from defender distance; it comes from a single split of the games.</li>
+  </ul>
+
+  <h2 id="fixes">What we fixed along the way</h2>
+  <p>Our first full run produced the heatmap on the left: strange diagonal stripes that do not match the data. We traced it to one line in <code>to_tensor</code>:</p>
+<pre><code>return torch.tensor((raw-mu/sd))      # before: divides mu by sd, then subtracts; never scales
+return torch.tensor((raw - mu) / sd)  # after: a true z-score</code></pre>
+  <p>Because of operator precedence, the old line only subtracted about 1.5 from each feature, so shot distance reached the network as numbers up to 38 instead of about −1.5 to 3. The tanh units saturated and produced the stripes. We also found that training stopped after only 500 steps, that some plots were being drawn on top of earlier figures, and that the final model size was hard-coded instead of chosen on validation. After fixing all four, the predictions became smooth (right) and every model result on this site comes from the corrected run.</p>
+  <div class="table-scroll">
+  <table>
+    <tr><th>Before the fix</th><th>After the fix</th></tr>
+    <tr>
+      <td><img src="media/heatmap_before_fix.jpg" alt="The earlier, incorrect heatmap with diagonal stripes of high probability running from the bottom left to the top right." style="width:100%;max-width:380px;border:1px solid #d8dee4;border-radius:6px"></td>
+      <td><img src="media/heatmap.png" alt="The corrected heatmap, smooth, with probability falling as shot distance grows and rising as the defender gets further away." style="width:100%;max-width:380px;border:1px solid #d8dee4;border-radius:6px"></td>
+    </tr>
+  </table>
+  </div>
+
+  <h2>Tools and credits</h2>
+  <ul>
+    <li>Data: <a href="https://www.kaggle.com/datasets/dansbecker/nba-shot-logs">NBA shot logs, 2014–15 season</a> on Kaggle, originally collected by the NBA's SportVU tracking system.</li>
+    <li>Model and training loop adapted from the ENGR 1050 Lecture 25 binary classifier. Written in Python with PyTorch, NumPy, pandas and Matplotlib.</li>
+    <li>As encouraged in the course, we used AI tools, including Claude, to help plan the project, find and fix the bugs above, and build this website. We checked every result against the notebook output.</li>
+    <li><a href="https://github.com/prakharmishra08/engr1050-final-project/blob/main/code/nba_shot_prediction.ipynb">Full notebook with outputs</a></li>
+  </ul>
+</main>
+
+<footer>
+  <div class="wrap">
+    ENGR 1050, Fall 2026, University of Pennsylvania. Data: <a href="https://www.kaggle.com/datasets/dansbecker/nba-shot-logs">NBA shot logs, 2014–15 season</a> (Kaggle), originally from the NBA's SportVU tracking.
+  </div>
+</footer>
 </body>
 </html>

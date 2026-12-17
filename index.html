@@ -3,24 +3,59 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Team Hover</title>
+  <title>NBA Shot Prediction: Overview</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<header>
+  <div class="wrap">
+    <a class="site-title" href="index.html">ENGR 1050 Final Project · NBA Shot Prediction</a>
+    <nav>
+      <a class="active" href="index.html">Overview</a>
+      <a href="components.html">Components</a>
+      <a href="demo.html">Final demo</a>
+    </nav>
+  </div>
+</header>
 
-<p><a href="index.html">Overview</a> | <a href="components.html">Components</a> | <a href="demo.html">Final demo</a></p>
+<main class="wrap">
+  <h1>Does the defender matter? Predicting NBA shots with a neural network</h1>
+  <p class="lead">We trained a small PyTorch neural network, built from the Lecture 25 classifier, on 125,567 shots from the 2014–15 NBA season to predict whether each shot goes in, and used it to measure how much the closest defender's distance matters.</p>
 
-<h1>Team Hover</h1>
+  <ul>
+    <li><strong>Goal:</strong> predict the probability that a shot is made from shot distance and closest-defender distance, test it on games the model never saw, and answer one question: how much does defender distance add beyond shot distance alone?</li>
+    <li><strong>What we achieved:</strong> on 19,113 shots from unseen games the model is right 61.0% of the time (always guessing "miss" gets 54.8%), with an AUC of 0.627 and probabilities that closely match real make rates. Adding defender distance lowers test log loss from 0.6685 to 0.6576, and the gain is about 8 times larger for shots within 5 ft than for 3-pointers.</li>
+  </ul>
 
-<p>We put a small fan on the end of a pivoting arm and programmed a Raspberry Pi Pico to hold the arm at an angle we choose.</p>
+  <div class="stats">
+    <div class="stat"><div class="value">61.0%</div><div class="label">test accuracy (baseline 54.8%)</div></div>
+    <div class="stat"><div class="value">0.627</div><div class="label">test AUC (random guessing = 0.5)</div></div>
+    <div class="stat"><div class="value">0.658</div><div class="label">test log loss (baseline 0.689)</div></div>
+    <div class="stat"><div class="value">125,567</div><div class="label">shots from 904 games</div></div>
+  </div>
 
-<ul>
-  <li><b>Goal:</b> make the arm lift itself to 45 degrees and hover there.</li>
-  <li><b>What we achieved:</b> the arm lifts itself and hovers a few degrees below 45 degrees.</li>
-</ul>
+  <figure class="narrow">
+    <img src="media/sweep_lines.png" alt="Line chart of predicted make probability against shot distance from 0 to 30 feet. The open-shot line (defender 8 ft away) sits above the tightly guarded line (defender 2 ft away) at every distance, starting near 0.87 versus 0.69 at the rim.">
+    <figcaption>The trained model's predicted make probability for an open shot (defender 8 ft away) and a tightly guarded shot (2 ft away). Being open matters most near the basket.</figcaption>
+  </figure>
 
-<!-- To add a photo, upload it to the media folder and put its name in src. -->
-<img src="media/rig.jpg" alt="The end of the arm, with a small motor and a red propeller." width="470">
+  <h2>How the site is organised</h2>
+  <ul>
+    <li><a href="components.html">Components</a>: each piece of the project (the dataset and cleaning, the game-level split, normalisation, the model, the training loop and the evaluation code), with evidence that each one works.</li>
+    <li><a href="demo.html">Final demo</a>: the final model on the test set, the answer to our research question, predictions for individual shots, and what we fixed along the way.</li>
+  </ul>
 
+  <h2>Code and data</h2>
+  <ul>
+    <li><a href="https://github.com/prakharmishra08/engr1050-final-project/blob/main/code/nba_shot_prediction.ipynb">Full notebook with outputs</a> (Python, PyTorch, runs top to bottom)</li>
+    <li><a href="code/shot_logs_clean.zip">Cleaned dataset</a> (zipped CSV, 125,567 shots, 16 columns; unzip it next to the notebook to re-run it) and <a href="https://github.com/prakharmishra08/engr1050-final-project/blob/main/code/cleaning_report.md">cleaning report</a></li>
+  </ul>
+</main>
+
+<footer>
+  <div class="wrap">
+    ENGR 1050, Fall 2026, University of Pennsylvania. Data: <a href="https://www.kaggle.com/datasets/dansbecker/nba-shot-logs">NBA shot logs, 2014–15 season</a> (Kaggle), originally from the NBA's SportVU tracking.
+  </div>
+</footer>
 </body>
 </html>
